@@ -6,7 +6,7 @@ UXCam plugin for Flutter.
 
 Open the `pubspec.yaml` file located inside your app folder and add `flutter_uxcam:` under dependencies.
 
-On iOS, Flutter 3.44 and later uses Swift Package Manager by default. The plugin also continues to support CocoaPods; both integrations use UXCam `3.8.x` and require iOS 13 or later.
+On iOS, Flutter 3.44 and later uses Swift Package Manager by default. The plugin also continues to support CocoaPods; both integrations use UXCam `3.12.x` and require iOS 13 or later.
 
 ## Usage
 Inside your dart file import flutter_uxcam like this
