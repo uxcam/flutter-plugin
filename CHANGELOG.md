@@ -2,6 +2,7 @@
 
 | Version      | Changes                                |
 |---------------|--|
+| 2.10.4        | Updated iOS SDK to 3.12.0 and Android SDK to 3.13.0<br/> Added experimental `enableSecureWindowCapture` config to record `FLAG_SECURE` windows (Android only)
 | 2.10.3        | Updated Android SDK to 3.11.3
 | 2.10.2        | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.1
 | 2.10.1        | Updated iOS SDK to 3.11.0 and Android SDK to 3.10.10
