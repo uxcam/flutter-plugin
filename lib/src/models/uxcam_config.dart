@@ -1,5 +1,6 @@
 import 'package:flutter_uxcam/flutter_uxcam.dart';
 import 'package:flutter_uxcam/src/models/keys.dart';
+import 'package:meta/meta.dart';
 
 /// Configuration Model for specifying flags to be sent to server
 ///
@@ -23,6 +24,12 @@ import 'package:flutter_uxcam/src/models/keys.dart';
 /// gestures and widget interactions without requiring any widget wrapper.
 /// Default is true. Set to false to disable automatic gesture tracking.
 ///
+/// [enableSecureWindowCapture] is boolean. **Experimental, Android only.**
+/// Default is false: windows flagged with `FLAG_SECURE` are left out of
+/// recordings (recorded as black). Set to true to record them; occlusions you
+/// configure still apply. Maps to `UXConfig.Builder.allowSecureWindowCapture`.
+/// It has no effect on iOS. It may change or be removed in a future release.
+///
 /// [occlusions] is FlutterOcclusion Object for occlusion or blurring
 class FlutterUxConfig {
   String userAppKey;
@@ -34,6 +41,12 @@ class FlutterUxConfig {
   bool? enableNetworkLogging;
   bool? enableAdvancedGestureRecognition;
   bool? enableSmartEvents;
+
+  /// Experimental, Android only: records windows flagged with `FLAG_SECURE`.
+  /// Ignored on iOS. See the class documentation.
+  @experimental
+  bool? enableSecureWindowCapture;
+
   List<FlutterUXOcclusion>? occlusions;
 
   FlutterUxConfig({
@@ -45,6 +58,7 @@ class FlutterUxConfig {
     this.enableNetworkLogging,
     this.enableAdvancedGestureRecognition,
     this.enableSmartEvents,
+    this.enableSecureWindowCapture,
     this.occlusions,
   });
 
@@ -63,6 +77,8 @@ class FlutterUxConfig {
     config.enableAdvancedGestureRecognition =
         json[FlutterUxConfigKeys.enableAdvancedGestureRecognition];
     config.enableSmartEvents = json[FlutterUxConfigKeys.enableSmartEvents];
+    config.enableSecureWindowCapture =
+        json[FlutterUxConfigKeys.enableSecureWindowCapture];
     return config;
   }
 
@@ -78,6 +94,7 @@ class FlutterUxConfig {
       FlutterUxConfigKeys.enableAdvancedGestureRecognition:
           enableAdvancedGestureRecognition,
       FlutterUxConfigKeys.enableSmartEvents: enableSmartEvents,
+      FlutterUxConfigKeys.enableSecureWindowCapture: enableSecureWindowCapture,
       FlutterUxConfigKeys.occlusion:
           occlusions?.map((occlusion) => occlusion.toJson()).toList()
     };

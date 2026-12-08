@@ -44,7 +44,7 @@ import androidx.annotation.NonNull;
  * FlutterUxcamPlugin
  */
 public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, ActivityAware {
-    private static final String TYPE_VERSION = "2.10.3";
+    private static final String TYPE_VERSION = "2.10.4";
     public static final String TAG = "FlutterUXCam";
     public static final String USER_APP_KEY = "userAppKey";
     public static final String ENABLE_INTEGRATION_LOGGING = "enableIntegrationLogging";
@@ -52,6 +52,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     public static final String ENABLE_CRASH_HANDLING = "enableCrashHandling";
     public static final String ENABLE_AUTOMATIC_SCREEN_NAME_TAGGING = "enableAutomaticScreenNameTagging";
     public static final String ENABLE_IMPROVED_SCREEN_CAPTURE = "enableImprovedScreenCapture";
+    public static final String ENABLE_SECURE_WINDOW_CAPTURE = "enableSecureWindowCapture";
     public static final String OCCLUSION = "occlusion";
     public static final String SCREENS = "screens";
     public static final String NAME = "name";
@@ -528,6 +529,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             Boolean enableCrashHandling = (Boolean) configMap.get(ENABLE_CRASH_HANDLING);
             Boolean enableAutomaticScreenNameTagging = (Boolean) configMap.get(ENABLE_AUTOMATIC_SCREEN_NAME_TAGGING);
             Boolean enableImprovedScreenCapture = (Boolean) configMap.get(ENABLE_IMPROVED_SCREEN_CAPTURE);
+            Boolean enableSecureWindowCapture = (Boolean) configMap.get(ENABLE_SECURE_WINDOW_CAPTURE);
             List<UXCamOcclusion> occlusionList = null;
             if (configMap.get(OCCLUSION) != null) {
                 List<Map<String, Object>> occlusionObjects = (List<Map<String, Object>>) configMap.get(OCCLUSION);
@@ -546,6 +548,8 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
                 uxConfigBuilder.enableAutomaticScreenNameTagging(enableAutomaticScreenNameTagging);
             if (enableImprovedScreenCapture != null)
                 uxConfigBuilder.enableImprovedScreenCapture(enableImprovedScreenCapture);
+            if (enableSecureWindowCapture != null)
+                uxConfigBuilder.allowSecureWindowCapture(enableSecureWindowCapture);
             if (occlusionList != null) uxConfigBuilder.occlusions(occlusionList);
 
             UXConfig config = uxConfigBuilder.build();
