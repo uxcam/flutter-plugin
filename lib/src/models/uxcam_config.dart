@@ -24,11 +24,14 @@ import 'package:meta/meta.dart';
 /// gestures and widget interactions without requiring any widget wrapper.
 /// Default is true. Set to false to disable automatic gesture tracking.
 ///
-/// [enableSecureWindowCapture] is boolean. **Experimental, Android only.**
-/// Default is false: windows flagged with `FLAG_SECURE` are left out of
-/// recordings (recorded as black). Set to true to record them; occlusions you
-/// configure still apply. Maps to `UXConfig.Builder.allowSecureWindowCapture`.
-/// It has no effect on iOS. It may change or be removed in a future release.
+/// [enableSecureWindowCapture] is boolean. **Experimental.**
+/// Default is false: screen-capture-protected content is left out of
+/// recordings (recorded as black). On Android that is windows flagged with
+/// `FLAG_SECURE`; on iOS it is content hosted in a secure text field's layer,
+/// as screenshot-protection packages do. Set to true to record it; occlusions
+/// you configure still apply. Maps to `UXConfig.Builder.allowSecureWindowCapture`
+/// on Android and `UXCamConfiguration.allowSecureWindowCapture` on iOS.
+/// It may change or be removed in a future release.
 ///
 /// [occlusions] is FlutterOcclusion Object for occlusion or blurring
 class FlutterUxConfig {
