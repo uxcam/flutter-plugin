@@ -1,50 +1,57 @@
 # flutter_uxcam
 
-UXCam plugin for Flutter.
+UXCam session replay and product analytics for Flutter.
 
 ## Installation
 
-Open the `pubspec.yaml` file located inside your app folder and add `flutter_uxcam:` under dependencies.
+Version 3.0.0 requires Flutter 3.41 or later and Dart 3.11 or later on all platforms.
+Add the plugin under `dependencies` in your app's `pubspec.yaml`.
 
-On iOS, Flutter 3.44 and later uses Swift Package Manager by default. The plugin also continues to support CocoaPods; both integrations use UXCam `3.12.x` and require iOS 13 or later.
+```yaml
+dependencies:
+  flutter_uxcam: ^3.0.0
+```
+
+### iOS setup
+
+Set the Runner deployment target to iOS 15 or later. UXCam now uses
+[Swift Package Manager](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers)
+(SwiftPM) exclusively. Other plugins can still use CocoaPods.
+
+Flutter 3.44 and later enable SwiftPM by default. On Flutter 3.41 or if SwiftPM
+was disabled, enable it in your app's existing `flutter` section.
+
+```yaml
+flutter:
+  config:
+    enable-swift-package-manager: true
+```
+
+Run `flutter pub get` from your app directory and rebuild the app.
+
+## Upgrading from 2.x
+
+- Check the Flutter and Dart versions in development and CI, including Android and web builds.
+- For iOS, complete the [iOS setup](#ios-setup) before upgrading. If your app still needs
+  iOS 13–14 or relies on CocoaPods for UXCam, pin `flutter_uxcam: 2.10.4` until you can migrate.
+- Review your network capture settings. The [iOS SDK](https://developer.uxcam.com/docs/ios-changelog)
+  now logs request metadata such as endpoints, response status and timing by default
+  when the UXCam dashboard allows it. To disable this on iOS, pass
+  `enableNetworkLogging: false` to `FlutterUxConfig`. The Android plugin does not
+  forward this option.
 
 ## Usage
-Inside your dart file import flutter_uxcam like this
 
-`import 'package:flutter_uxcam/flutter_uxcam.dart';`
+Call this function once after Flutter has initialized and the user has granted
+recording permission. Pass your app key from the [UXCam dashboard](https://app.uxcam.com/).
 
-Then inside the first method that gets called add the following code snippets; most likely inside the class of `lib/main.dart` file that's getting called by this `void main() => runApp(MyApp());` where `MyApp` is the name of your class.
-`FlutterUxConfig config = FlutterUxConfig(userAppKey: "UXCAM_APP_KEY");`
-`FlutterUxcam.startWithConfiguration(config);`
->UXCAM_APP_KEY is available at https://uxcam.com 
-
-### Example
-```
+```dart
 import 'package:flutter_uxcam/flutter_uxcam.dart';
-void main() => runApp(MyApp());
 
-class MyApp extends StatelessWidget {
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    FlutterUxcam.optIntoSchematicRecordings(); // Confirm that you have user permission for screen recording
-    FlutterUxConfig config = FlutterUxConfig(userAppKey: "UXCAM_APP_KEY");
-    FlutterUxcam.startWithConfiguration(config);
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-      ),
-      home: MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
+Future<bool> startUXCam(String appKey) async {
+  await FlutterUxcam.optIntoSchematicRecordings();
+  return FlutterUxcam.startWithConfiguration(
+    FlutterUxConfig(userAppKey: appKey),
+  );
 }
 ```
-If you get this error while running in iOS
->    Error output from CocoaPods:
->    ↳
->
->    [!] Automatically assigning platform `ios` with version `8.0` on target `Runner` because no platform was specified. Please specify a platform for this target in your
->    Podfile. See `https://guides.cocoapods.org/syntax/podfile.html#platform`.
-
-Then inside the `ios` folder, set the deployment target in the `Podfile` to iOS 13 or later, for example `platform :ios, '13.0'`.

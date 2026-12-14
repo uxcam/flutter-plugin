@@ -4,6 +4,7 @@
 .flutter_export_environment.sh
 flutter_export_environment.sh
 Generated.xcconfig
+example/macos/Flutter/ephemeral/
 .packages
 package_config.json
 local.properties
