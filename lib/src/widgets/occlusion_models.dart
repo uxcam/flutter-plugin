@@ -1,7 +1,31 @@
-import 'dart:ui';
+import 'package:flutter/widgets.dart';
+
+class ShownFromSnapshot implements Exception {
+  const ShownFromSnapshot();
+
+  static void check(BuildContext context) {
+    context.visitAncestorElements((e) {
+      final widget = e.widget;
+      if (widget is SnapshotWidget && widget.controller.allowSnapshotting) {
+        throw const ShownFromSnapshot();
+      }
+      return true;
+    });
+  }
+}
 
 /// Supported occlusion styles for the wrapper.
 enum OcclusionType { overlay, blur, none }
+
+class FramePrivacy {
+  const FramePrivacy(this.size, this.always, this.textInput, this.bounds);
+
+  final Size size;
+  final List<String>? always;
+  final List<String>? textInput;
+
+  final List<Rect> bounds;
+}
 
 /// Contract implemented by render objects that report occlusion bounds.
 abstract class OcclusionReportingRenderBox {
@@ -22,7 +46,6 @@ abstract class OcclusionReportingRenderBox {
   void recalculateBounds();
   void updateBoundsFromTransform();
 }
-
 
 class OcclusionUpdate {
   const OcclusionUpdate({

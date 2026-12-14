@@ -40,20 +40,25 @@ class FlutterUxcam {
       if (Platform.isAndroid) {
         await _channel.invokeMethod('registerEngine');
       }
+      await OcclusionRegistry.instance.hostGateway.attach(_channel);
     }
 
     uxCam = UxCam();
 
-    final bool? status = await _channel.invokeMethod<bool>(
-        'startWithConfiguration', {"config": config.toJson()});
-
-    if (status == true) {
-      final enableSmartEvents = config.enableSmartEvents ?? true;
-      _smartEvents.initialize(enableGestureTracking: enableSmartEvents);
-      _onRecordingRequested();
+    bool? status;
+    try {
+      status = await _channel.invokeMethod<bool>(
+          'startWithConfiguration', {"config": config.toJson()});
+    } finally {
+      if (status != true && !kIsWeb) {
+        OcclusionRegistry.instance.hostGateway.pause();
+      }
     }
-
-    return status!;
+    if (status != true) return false;
+    final enableSmartEvents = config.enableSmartEvents ?? true;
+    _smartEvents.initialize(enableGestureTracking: enableSmartEvents);
+    _onRecordingRequested();
+    return true;
   }
 
   static Future<void> attachBridge() async {
@@ -100,8 +105,8 @@ class FlutterUxcam {
   /// This method is used for stopping the current session
   /// and uploading the data to server
   static Future<void> stopSessionAndUploadData() async {
-    await _channel.invokeMethod('stopSessionAndUploadData');
     _onRecordingStopped();
+    await _channel.invokeMethod('stopSessionAndUploadData');
   }
 
   /// This method is used with parameter to occlude following screen
@@ -230,13 +235,13 @@ class FlutterUxcam {
   /// This method is used for opting in to enable recording at runtime
   static Future<void> optInOverall() async {
     await _channel.invokeMethod('optInOverall');
-    _onRecordingRequested();
+    _onRecordingRequested(optIn: true);
   }
 
   /// This method is used for opting in to disable recording at runtime
   static Future<void> optOutOverall() async {
+    _onRecordingStopped(optOut: true);
     await _channel.invokeMethod('optOutOverall');
-    _onRecordingStopped();
   }
 
   /// This method is used for opting in to enable recording at runtime
@@ -303,8 +308,8 @@ class FlutterUxcam {
 
   /// This method is used for cancelling current running session.
   static Future<void> cancelCurrentSession() async {
-    await _channel.invokeMethod('cancelCurrentSession');
     _onRecordingStopped();
+    await _channel.invokeMethod('cancelCurrentSession');
   }
 
   /// This method is used for pausing session when navigating to another app
@@ -385,8 +390,8 @@ class FlutterUxcam {
 
   @Deprecated("Please use stopSessionAndUploadData() instead")
   static Future<void> stopApplicationAndUploadData() async {
-    await _channel.invokeMethod('stopApplicationAndUploadData');
     _onRecordingStopped();
+    await _channel.invokeMethod('stopApplicationAndUploadData');
   }
 
   /// This method will return url for current user
@@ -497,14 +502,16 @@ class FlutterUxcam {
 
   /// Recording was asked for: start the frame reporters. Motion skipping stays
   /// iOS-only; Android uses render activity to skip captures of an idle screen.
-  static void _onRecordingRequested() {
+  static void _onRecordingRequested({bool optIn = false}) {
     if (kIsWeb) return;
+    OcclusionRegistry.instance.hostGateway.resume(optIn: optIn);
     if (Platform.isIOS) MotionReporter.instance.markRecordingRequested();
     RenderActivityReporter.instance.start();
   }
 
-  static void _onRecordingStopped() {
+  static void _onRecordingStopped({bool optOut = false}) {
     if (kIsWeb) return;
+    OcclusionRegistry.instance.hostGateway.pause(optOut: optOut);
     if (Platform.isIOS) MotionReporter.instance.stop();
     RenderActivityReporter.instance.stop();
   }

@@ -5,17 +5,24 @@ import android.os.Build;
 import android.util.Log;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
 
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler;
 import io.flutter.plugin.common.MethodChannel.Result;
 import io.flutter.plugin.common.BinaryMessenger;
+import io.flutter.plugin.common.StandardMethodCodec;
+import io.flutter.embedding.android.FlutterSurfaceView;
+import io.flutter.embedding.android.FlutterTextureView;
+import io.flutter.embedding.android.FlutterView;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 
 import com.uxcam.UXCam;
+import com.uxcam.UXCamHostGateway;
 import com.uxcam.screenshot.screenshotTaker.CrossPlatformDelegate;
 import com.uxcam.screenshot.screenshotTaker.OcclusionRectRequestListener;
 import com.uxcam.screenshot.screenshotTaker.OcclusionReadyCallback;
@@ -29,12 +36,14 @@ import com.uxcam.screenshot.model.UXCamOcclusion;
 import com.uxcam.screenshot.model.UXCamOccludeAllTextFields;
 import com.uxcam.datamodel.UXConfig;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.Objects;
+import java.util.UUID;
 import android.graphics.Rect;
 
 import org.json.JSONArray;
@@ -69,12 +78,12 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     /**
      * Plugin registration.
      */
-    private static Activity activity;
+    private Activity activity;
 
     private CrossPlatformDelegate delegate;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private MethodChannel occlusionRequestChannel;
+    private MethodChannel pluginChannel;
     private BinaryMessenger binaryMessenger;
     private boolean occlusionListenerAttached = false;
     // What this engine registered on the SDK's shared delegate, so detaching removes only its own.
@@ -82,12 +91,25 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     private TimedOcclusionRectRequestListener registeredTimedListener;
     private SceneFrameRequestListener registeredSceneListener;
 
+    private final String hostJson = "{\"protocolVersion\":1,\"providerId\":\"flutter-" + UUID.randomUUID() + "\"}";
+    private MethodChannel hostStreamChannel;
+    private WeakReference<FlutterView> hostSurface = new WeakReference<>(null);
+    private final View.OnAttachStateChangeListener hostViewListener = new View.OnAttachStateChangeListener() {
+        @Override
+        public void onViewAttachedToWindow(View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            detachHost();
+        }
+    };
+
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
         //general method channel for native and flutter communication
         binaryMessenger = binding.getBinaryMessenger();
-        final MethodChannel channel = new MethodChannel(binaryMessenger, "flutter_uxcam");
-        channel.setMethodCallHandler(this);
+        pluginChannel = new MethodChannel(binaryMessenger, "flutter_uxcam");
+        pluginChannel.setMethodCallHandler(this);
 
         delegate = UXCam.getDelegate();
     }
@@ -124,6 +146,15 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         registeredTimedListener = null;
         registeredSceneListener = null;
         occlusionListenerAttached = false;
+        pluginChannel.setMethodCallHandler(null);
+        pluginChannel = null;
+        detachHost();
+        if (hostStreamChannel != null) {
+            hostStreamChannel.setMethodCallHandler(null);
+            hostStreamChannel = null;
+        }
+        binaryMessenger = null;
+        activity = null;
     }
 
     @Override
@@ -133,15 +164,18 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
 
     @Override
     public void onDetachedFromActivityForConfigChanges() {
+        onDetachedFromActivity();
     }
 
     @Override
     public void onReattachedToActivityForConfigChanges(ActivityPluginBinding activityPluginBinding) {
-        activity = activityPluginBinding.getActivity();
+        onAttachedToActivity(activityPluginBinding);
     }
 
     @Override
     public void onDetachedFromActivity() {
+        activity = null;
+        detachHost();
     }
 
     @Override
@@ -151,6 +185,10 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         } else if (call.method.equals("registerEngine")) {
             attachOcclusionListenerIfNeeded();
             result.success(true);
+        } else if (call.method.equals("attachHost")) {
+            result.success(attachHost());
+        } else if (call.method.equals("hostViewNativeViews")) {
+            result.success(hostViewNativeViews());
         } else if (call.method.equals("startWithKey")) {
             String key = call.argument("key");
             UXCam.startApplicationWithKeyForCordova(activity, key);
@@ -372,11 +410,93 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         }
     }
 
+    private String attachHost() {
+        FlutterView surface = activity == null || activity.getWindow() == null
+                ? null : findFlutterView(activity.getWindow().getDecorView());
+        if (surface == null && hostSurface.get() != null) detachHost();
+        if (hostStreamChannel == null) {
+            hostStreamChannel = new MethodChannel(binaryMessenger, "flutter_uxcam/host_stream",
+                    StandardMethodCodec.INSTANCE, binaryMessenger.makeBackgroundTaskQueue());
+            hostStreamChannel.setMethodCallHandler((call, result) -> {
+                if (!"send".equals(call.method)) {
+                    result.notImplemented();
+                    return;
+                }
+                Number token = call.argument("token");
+                Number frameId = call.argument("frameId");
+                UXCamHostGateway.send(call.argument("stream"), token.longValue(),
+                        frameId.longValue(), call.argument("values"));
+                result.success(null);
+            });
+        }
+        FlutterView previous = hostSurface.get();
+        if (previous != surface) {
+            if (previous != null) previous.removeOnAttachStateChangeListener(hostViewListener);
+            hostSurface = new WeakReference<>(surface);
+            if (surface != null) surface.addOnAttachStateChangeListener(hostViewListener);
+        }
+        return UXCamHostGateway.attachHost(hostJson, surface, this::onHostCommand);
+    }
+
+    private void detachHost() {
+        if (hostStreamChannel == null) return;
+        FlutterView view = hostSurface.get();
+        if (view != null) view.removeOnAttachStateChangeListener(hostViewListener);
+        hostSurface.clear();
+        UXCamHostGateway.attachHost(hostJson, null, null);
+        if (pluginChannel != null) {
+            pluginChannel.invokeMethod("host.viewDetached", null);
+        }
+    }
+
+    private void onHostCommand(String command, String jsonArgs) {
+        mainHandler.post(() -> {
+            if (pluginChannel != null) {
+                pluginChannel.invokeMethod(command, jsonArgs);
+            }
+        });
+    }
+
+    private FlutterView findFlutterView(View view) {
+        if (view instanceof FlutterView) {
+            FlutterView surface = (FlutterView) view;
+            return surface.getAttachedFlutterEngine() != null
+                    && surface.getAttachedFlutterEngine().getDartExecutor() == binaryMessenger ? surface : null;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                FlutterView found = findFlutterView(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private List<Float> hostViewNativeViews() {
+        FlutterView surface = hostSurface.get();
+        if (surface == null) return null;
+        float density = surface.getResources().getDisplayMetrics().density;
+        List<Float> frames = new ArrayList<>();
+        for (int i = 0; i < surface.getChildCount(); i++) {
+            View child = surface.getChildAt(i);
+            if (child instanceof FlutterSurfaceView || child instanceof FlutterTextureView
+                    || child == surface.getCurrentImageSurface() || !child.isShown() || child.getAlpha() <= 0) {
+                continue;
+            }
+            frames.add(child.getX() / density);
+            frames.add(child.getY() / density);
+            frames.add(child.getWidth() / density);
+            frames.add(child.getHeight() / density);
+        }
+        return frames;
+    }
+
     private void attachOcclusionListenerIfNeeded() {
         if (occlusionListenerAttached) return;
         if (binaryMessenger == null) return;
 
-        occlusionRequestChannel = new MethodChannel(binaryMessenger, "uxcam_occlusion_request");
+        final MethodChannel occlusionRequestChannel = new MethodChannel(binaryMessenger, "uxcam_occlusion_request");
         delegate.setListener(new OcclusionRectRequestListener() {
             @Override
             public void requestOcclusionRects(OcclusionReadyCallback callback) {
