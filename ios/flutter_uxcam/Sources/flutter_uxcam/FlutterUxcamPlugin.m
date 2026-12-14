@@ -15,6 +15,7 @@ static const NSString *FlutterEnableScreenNameTagging = @"enableAutomaticScreenN
 static const NSString *FlutterEnableCrashHandling = @"enableCrashHandling";
 static const NSString *FlutterEnableNetworkLogs = @"enableNetworkLogging";
 static const NSString *FlutterEnableAdvancedGesture = @"enableAdvancedGestureRecognition";
+static const NSString *FlutterEnableSecureWindowCapture = @"enableSecureWindowCapture";
 static const NSString *FlutterOcclusion = @"occlusion";
 static const NSString *FlutterOccludeScreens = @"screens";
 static const NSString *FlutterExcludeScreens = @"excludeMentionedScreens";
@@ -481,6 +482,10 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
     if (enableAdvancedGestureRecognition && ![enableAdvancedGestureRecognition isKindOfClass:NSNull.class]) {
         config.enableAdvancedGestureRecognition = [enableAdvancedGestureRecognition boolValue];
     }
+    NSNumber *enableSecureWindowCapture = configDict[FlutterEnableSecureWindowCapture];
+    if (enableSecureWindowCapture && ![enableSecureWindowCapture isKindOfClass:NSNull.class]) {
+        config.allowSecureWindowCapture = [enableSecureWindowCapture boolValue];
+    }
     
     NSArray *occlusionList = configDict[FlutterOcclusion];
     if (occlusionList && ![occlusionList isKindOfClass:NSNull.class]) {
@@ -514,7 +519,8 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
         FlutterEnableScreenNameTagging: @(configuration.enableAutomaticScreenNameTagging),
         FlutterEnableCrashHandling: @(configuration.enableCrashHandling),
         FlutterEnableAdvancedGesture: @(configuration.enableAdvancedGestureRecognition),
-        FlutterEnableNetworkLogs: @(configuration.enableNetworkLogging)
+        FlutterEnableNetworkLogs: @(configuration.enableNetworkLogging),
+        FlutterEnableSecureWindowCapture: @(configuration.allowSecureWindowCapture)
     };
     result(configDict);
 }
