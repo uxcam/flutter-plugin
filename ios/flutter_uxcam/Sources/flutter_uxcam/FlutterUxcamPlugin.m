@@ -1,6 +1,7 @@
 #import "./include/flutter_uxcam/FlutterUxcamPlugin.h"
 
 @import UXCam;
+#import <UXCam/_UXCamHostGateway.h>
 
 @interface UXCam (UXCamInternalEvents)
 + (void)handleInternalEvent:(NSString *)name payload:(nullable NSDictionary *)payload;
@@ -21,13 +22,101 @@ static const NSString *FlutterExcludeScreens = @"excludeMentionedScreens";
 static const NSString *FlutterChanelCallBackMethodPause = @"pauseRendering";
 static const NSString *FlutterChanelCallBackMethodResumeWithData = @"requestAllOcclusionRects";
 
-@interface FlutterUxcamPlugin ()
+typedef struct {
+    const char *name;
+    void (*function)(void);
+} UXFlutterDartApiEntry;
+
+typedef struct {
+    const int major;
+    const int minor;
+    const UXFlutterDartApiEntry *const functions;
+} UXFlutterDartApi;
+
+typedef int64_t (*UXFlutterCopyFrame)(int64_t requestId, int64_t revision, double targetWidth);
+
+typedef struct {
+    UXFlutterCopyFrame copy;
+    void *isolate;
+    int64_t port;
+    void *(*currentIsolate)(void);
+    void (*enterIsolate)(void *);
+    void (*exitIsolate)(void);
+    void (*enterScope)(void);
+    void (*exitScope)(void);
+    bool (*threadOwnsIsolate)(int64_t);
+} UXFlutterFrameCopier;
+
+static const int UXFlutterDartApiMajorVersion = 2;
+
+static void *UXFlutterDartFunction(const UXFlutterDartApi *api, const char *name)
+{
+    for (const UXFlutterDartApiEntry *entry = api->functions; entry->name != NULL; entry++) {
+        if (strcmp(entry->name, name) == 0) return (void *)entry->function;
+    }
+    return NULL;
+}
+
+static bool UXFlutterRegisterFrameCopier(UXFlutterFrameCopier *copier, UXFlutterCopyFrame copy, const UXFlutterDartApi *api)
+{
+    if (!NSThread.isMainThread) return false;
+    *copier = (UXFlutterFrameCopier){0};
+    if (copy == NULL || api == NULL || api->major != UXFlutterDartApiMajorVersion) return false;
+    void *(*currentIsolate)(void) = UXFlutterDartFunction(api, "Dart_CurrentIsolate");
+    void (*enterIsolate)(void *) = UXFlutterDartFunction(api, "Dart_EnterIsolate");
+    void (*exitIsolate)(void) = UXFlutterDartFunction(api, "Dart_ExitIsolate");
+    void (*enterScope)(void) = UXFlutterDartFunction(api, "Dart_EnterScope");
+    void (*exitScope)(void) = UXFlutterDartFunction(api, "Dart_ExitScope");
+    int64_t (*mainPort)(void) = UXFlutterDartFunction(api, "Dart_GetMainPortId");
+    bool (*threadOwnsIsolate)(int64_t) = UXFlutterDartFunction(api, "Dart_GetCurrentThreadOwnsIsolate");
+    if (!currentIsolate || !enterIsolate || !exitIsolate || !enterScope || !exitScope || !mainPort || !threadOwnsIsolate) return false;
+    int64_t port = mainPort();
+    void *isolate = currentIsolate();
+    if (isolate == NULL || !threadOwnsIsolate(port)) return false;
+    *copier = (UXFlutterFrameCopier){copy, isolate, port, currentIsolate, enterIsolate, exitIsolate, enterScope, exitScope, threadOwnsIsolate};
+    return true;
+}
+
+static int64_t UXFlutterCopyFrameInTurn(const UXFlutterFrameCopier *copier, int64_t requestId, int64_t revision, double targetWidth)
+{
+    if (copier->copy == NULL || !NSThread.isMainThread || !copier->threadOwnsIsolate(copier->port)) return 0;
+    void *current = copier->currentIsolate();
+    if (current != NULL && current != copier->isolate) return 0;
+    if (current == NULL) copier->enterIsolate(copier->isolate);
+    copier->enterScope();
+    int64_t frameId = copier->copy(requestId, revision, targetWidth);
+    copier->exitScope();
+    if (current == NULL) copier->exitIsolate();
+    return frameId;
+}
+
+static bool UXFlutterSubmitPrivacy(int64_t revision, int64_t frameId, NSData *values)
+{
+    [_UXCamHostGateway send:@"privacy.regions" token:revision frameId:frameId values:values];
+    return values != nil;
+}
+
+static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_t *bytes, intptr_t length)
+{
+    @autoreleasepool {
+        NSData *values = bytes && length > 0 ? [NSData dataWithBytes:bytes length:(NSUInteger)length] : nil;
+        return UXFlutterSubmitPrivacy(revision, frameId, values);
+    }
+}
+
+@interface FlutterUxcamPlugin () {
+    UXFlutterFrameCopier _frameCopier;
+}
+@property(nonatomic, strong) NSObject<FlutterBinaryMessenger> *messenger;
+@property(nonatomic, strong) FlutterMethodChannel *hostStreamChannel;
 @property(nonatomic, strong) FlutterMethodChannel *flutterChannel;
 @property(nonatomic, strong) FlutterBasicMessageChannel *flutterBasicMessageChannel;
 @property (nonatomic, copy) void (^occludeRectsRequestHandler)(void (^)(NSArray *));
 @property (nonatomic, copy) void (^pauseForOcclusionNextFrameRequestHandler)(void (^)(BOOL));
 // Whether plugin bridge is attached to native or not
 @property(nonatomic, assign) BOOL didAttachBridge;
+@property(nonatomic, copy) NSString *hostProviderID;
+@property(nonatomic, weak) NSObject<FlutterPluginRegistrar> *registrar;
 @end
 
 @implementation FlutterUxcamPlugin
@@ -44,9 +133,11 @@ static const NSString *FlutterChanelCallBackMethodResumeWithData = @"requestAllO
     
     FlutterUxcamPlugin* instance = [[FlutterUxcamPlugin alloc] init];
 
+    instance.messenger = [registrar messenger];
+    instance.registrar = registrar;
     instance.flutterChannel = channel;
     instance.flutterBasicMessageChannel = messageChannel;
-    
+
     // Set the message handler for the basic channel
         [messageChannel setMessageHandler:^(id  _Nullable message, FlutterReply  _Nonnull callback) {
 
@@ -55,8 +146,111 @@ static const NSString *FlutterChanelCallBackMethodResumeWithData = @"requestAllO
         }];
     
     [registrar addMethodCallDelegate:instance channel:channel];
+    [registrar publish:instance];
     [UXCam pluginType:@"flutter" version:@"3.0.0"];
 
+}
+
+- (void)detachFromEngineForRegistrar:(NSObject<FlutterPluginRegistrar>*)registrar
+{
+    _frameCopier = (UXFlutterFrameCopier){0};
+    [self.hostStreamChannel setMethodCallHandler:nil];
+    self.hostStreamChannel = nil;
+    if (self.hostProviderID) {
+        [_UXCamHostGateway attachHost:[self hostJSON] surface:nil listener:nil];
+    }
+}
+
+- (UIView *)hostSurface
+{
+    return self.registrar.viewController.view;
+}
+
+- (void)hostViewNativeViews:(FlutterMethodCall*)call result:(FlutterResult)result
+{
+    NSMutableArray<NSNumber *> *frames = [NSMutableArray array];
+    for (UIView *view in [self hostSurface].subviews) {
+        CGRect frame = view.frame;
+        if (view.hidden || view.alpha <= 0 || CGRectIsEmpty(frame)) continue;
+        [frames addObjectsFromArray:@[@(frame.origin.x), @(frame.origin.y), @(frame.size.width), @(frame.size.height)]];
+    }
+    result(frames);
+}
+
+- (NSString *)hostJSON
+{
+    NSDictionary *host = @{@"protocolVersion": @1, @"providerId": self.hostProviderID,
+                           @"captureFrame": _frameCopier.copy != NULL ? @YES : @NO};
+    return [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:host options:0 error:nil]
+                                 encoding:NSUTF8StringEncoding];
+}
+
+- (void)hostDirectCalls:(FlutterMethodCall*)call result:(FlutterResult)result
+{
+    result(@{@"register": @((intptr_t)&UXFlutterRegisterFrameCopier),
+             @"copier": @((intptr_t)&_frameCopier),
+             @"pushPrivacy": @((intptr_t)&UXFlutterPushPrivacy)});
+}
+
+- (int64_t)copyFrameInTurn:(NSDictionary *)request
+{
+    NSNumber *requestId = request[@"requestId"], *revision = request[@"revision"], *targetWidth = request[@"targetWidth"];
+    if (![revision isKindOfClass:NSNumber.class]) return 0;
+    return UXFlutterCopyFrameInTurn(&_frameCopier, requestId.longLongValue, revision.longLongValue,
+                                    [targetWidth isKindOfClass:NSNumber.class] ? targetWidth.doubleValue : 0);
+}
+
++ (void)answerCaptureFrame:(NSString *)jsonArgs plugin:(nullable FlutterUxcamPlugin *)plugin
+{
+    NSData *data = [jsonArgs dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *request = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    NSNumber *requestId = [request isKindOfClass:NSDictionary.class] ? request[@"requestId"] : nil;
+    if (![requestId isKindOfClass:NSNumber.class]) return;
+    int64_t frameId = [plugin copyFrameInTurn:request];
+    if (frameId > 0) {
+        [_UXCamHostGateway send:@"capture.acquired" token:requestId.longLongValue frameId:frameId values:nil];
+    } else {
+        [_UXCamHostGateway send:@"capture.reply" token:requestId.longLongValue frameId:0 values:nil];
+    }
+}
+
+- (void)attachHost:(FlutterMethodCall*)call result:(FlutterResult)result
+{
+    if (!self.hostStreamChannel) {
+        NSObject<FlutterTaskQueue> *taskQueue = [self.messenger respondsToSelector:@selector(makeBackgroundTaskQueue)]
+            ? [self.messenger makeBackgroundTaskQueue] : nil;
+        self.hostStreamChannel = [[FlutterMethodChannel alloc] initWithName:@"flutter_uxcam/host_stream"
+                                                            binaryMessenger:self.messenger
+                                                                      codec:[FlutterStandardMethodCodec sharedInstance]
+                                                                  taskQueue:taskQueue];
+        [self.hostStreamChannel setMethodCallHandler:^(FlutterMethodCall *sendCall, FlutterResult sendResult) {
+            NSDictionary *args = sendCall.arguments;
+            id values = args[@"values"];
+            NSData *data = [values isKindOfClass:FlutterStandardTypedData.class] ? [values data] : nil;
+            int64_t token = [args[@"token"] longLongValue], frameId = [args[@"frameId"] longLongValue];
+            if ([args[@"stream"] isEqual:@"privacy.regions"]) {
+                if (!UXFlutterSubmitPrivacy(token, frameId, data)) {
+                    sendResult([FlutterError errorWithCode:@"privacyRejected" message:nil details:nil]);
+                    return;
+                }
+            } else {
+                [_UXCamHostGateway send:args[@"stream"] token:token frameId:frameId values:data];
+            }
+            sendResult(nil);
+        }];
+    }
+
+    if (!self.hostProviderID) self.hostProviderID = [@"flutter-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    __weak typeof(self) weakSelf = self;
+    result([_UXCamHostGateway attachHost:[self hostJSON] surface:[self hostSurface] listener:^(NSString *command, NSString *jsonArgs) {
+        if ([command isEqualToString:@"capture.frame"]) {
+            [FlutterUxcamPlugin answerCaptureFrame:jsonArgs plugin:weakSelf];
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf.flutterChannel invokeMethod:command arguments:jsonArgs];
+        });
+    }]);
 }
 
 // The handler method - this is the entry point from the Dart code
