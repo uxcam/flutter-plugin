@@ -2,6 +2,7 @@
 
 | Version      | Changes                                |
 |---------------|--|
+| 3.0.0         | **Breaking changes**<br/>All platforms now require Flutter 3.41+ and Dart 3.11+. iOS requires iOS 15+ and Swift Package Manager. UXCam no longer supports CocoaPods.<br/>Updated the iOS SDK to 3.13.1 and the Android SDK to 3.14.0. On iOS, network logging is now enabled by default when the dashboard allows it. Set `enableNetworkLogging: false` to opt out on iOS. [Migration guide](README.md#upgrading-from-2x). |
 | 2.10.4        | Updated iOS SDK to 3.12.0 and Android SDK to 3.13.0<br/> Added experimental `enableSecureWindowCapture` config to record `FLAG_SECURE` windows (Android only)
 | 2.10.3        | Updated Android SDK to 3.11.3
 | 2.10.2        | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.1
