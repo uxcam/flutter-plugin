@@ -65,6 +65,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     public static final String ENABLE_AUTOMATIC_SCREEN_NAME_TAGGING = "enableAutomaticScreenNameTagging";
     public static final String ENABLE_IMPROVED_SCREEN_CAPTURE = "enableImprovedScreenCapture";
     public static final String ENABLE_SECURE_WINDOW_CAPTURE = "enableSecureWindowCapture";
+    public static final String ENABLE_NETWORK_LOGGING = "enableNetworkLogging";
     public static final String OCCLUSION = "occlusion";
     public static final String SCREENS = "screens";
     public static final String NAME = "name";
@@ -90,6 +91,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     private MethodChannel pluginChannel;
     private BinaryMessenger binaryMessenger;
     private boolean occlusionListenerAttached = false;
+    private UXConfig startedConfig;
     // What this engine registered on the SDK's shared delegate, so detaching removes only its own.
     private OcclusionRectRequestListener registeredRectListener;
     private TimedOcclusionRectRequestListener registeredTimedListener;
@@ -195,7 +197,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             result.success(hostViewNativeViews());
         } else if (call.method.equals("startWithKey")) {
             String key = call.argument("key");
-            addListener(result);
+            addListener(result, new UXConfig.Builder(key).build());
             UXCam.startApplicationWithKeyForCordova(activity, key);
             UXCam.pluginType("flutter", TYPE_VERSION);
         } else if ("uxcamInternalEvent".equals(call.method)) {
@@ -411,6 +413,11 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             String gestureContent = call.argument("data").toString();
             UXCam.appendGestureContent((float)x, (float)y, gestureContent);
             result.success(true);
+        } else if ("configurationForUXCam".equals(call.method)) {
+            result.success(configurationMap(startedConfig));
+        } else if ("updateConfiguration".equals(call.method)) {
+            Log.w(TAG, "updateConfiguration is not supported on Android; the configuration is unchanged");
+            result.success(false);
         }
         else {
             result.notImplemented();
@@ -680,7 +687,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             if (occlusionList != null) uxConfigBuilder.occlusions(occlusionList);
 
             UXConfig config = uxConfigBuilder.build();
-            reply = addListener(callback);
+            reply = addListener(callback, config);
             UXCam.startWithConfigurationCrossPlatform(activity, config);
         } catch (Exception e) {
             e.printStackTrace();
@@ -769,18 +776,33 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         return blurBuilder.build();
     }
 
-    private StartReply addListener(final Result callback) {
-        StartReply reply = new StartReply(callback);
+    private static Map<String, Object> configurationMap(UXConfig config) {
+        if (config == null) return null;
+        Map<String, Object> map = new HashMap<>();
+        map.put(USER_APP_KEY, config.getAppKey());
+        map.put(ENABLE_INTEGRATION_LOGGING, config.isVerboseLogEnabled());
+        map.put(ENABLE_MUTLI_SESSION_RECORD, config.isMultiSessionRecordEnabled());
+        map.put(ENABLE_CRASH_HANDLING, config.isCrashHandlingEnabled());
+        map.put(ENABLE_AUTOMATIC_SCREEN_NAME_TAGGING, config.isAutomaticScreenNameTaggingEnabled());
+        map.put(ENABLE_NETWORK_LOGGING, config.isNetworkLoggingEnabled());
+        map.put(ENABLE_SECURE_WINDOW_CAPTURE, config.isSecureWindowCaptureAllowed());
+        return map;
+    }
+
+    private StartReply addListener(final Result callback, final UXConfig config) {
+        StartReply reply = new StartReply(callback, config);
         UXCam.addVerificationListener(reply);
         return reply;
     }
 
     private final class StartReply implements OnVerificationListener {
         private final Result callback;
+        private final UXConfig config;
         private final AtomicBoolean answered = new AtomicBoolean(false);
 
-        StartReply(Result callback) {
+        StartReply(Result callback, UXConfig config) {
             this.callback = callback;
+            this.config = config;
         }
 
         @Override
@@ -796,7 +818,10 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         void answer(boolean verified) {
             if (!answered.compareAndSet(false, true)) return;
             UXCam.removeVerificationListener(this);
-            mainHandler.post(() -> callback.success(verified));
+            mainHandler.post(() -> {
+                if (verified) startedConfig = config;
+                callback.success(verified);
+            });
         }
     }
 
