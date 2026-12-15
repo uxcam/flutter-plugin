@@ -405,9 +405,11 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
         if (setting)
         {
             [UXCam applyOcclusion:setting toScreens:screens];
-
+            result(@YES);
+            return;
         }
     }
+    result(@NO);
 }
 
 - (void)removeOcclusion:(FlutterMethodCall*)call result:(FlutterResult)result
@@ -423,7 +425,10 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
         {
             [UXCam removeOcclusion];
         }
+        result(@YES);
+        return;
     }
+    result(@NO);
 }
 
 - (void)occludeRectWithCoordinates:(FlutterMethodCall*)call result:(FlutterResult)result
@@ -448,10 +453,12 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
     if (!config)
     {
         NSLog(@"Please call startWithConfiguration: before updating configuration");
+        result(@NO);
         return;
     }
     
     [self updateConfiguration:config withDict:configDict];
+    result(@YES);
 }
 
 - (void)updateConfiguration:(UXCamConfiguration *)config withDict:(NSDictionary *)configDict
@@ -807,12 +814,12 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
     NSDictionary* properties = call.arguments[@"properties"];
     if (eventName.length>0 && [properties isKindOfClass:NSDictionary.class])
     {
-        NSException *exception = [[NSException alloc] initWithName:eventName reason:nil userInfo:nil];
+        NSException *exception = [[NSException alloc] initWithName:eventName reason:eventName userInfo:nil];
         [UXCam reportExceptionEvent:exception properties:properties];
     }
     else
     {
-        NSException *exception = [[NSException alloc] initWithName:eventName reason:nil userInfo:nil];
+        NSException *exception = [[NSException alloc] initWithName:eventName reason:eventName userInfo:nil];
         [UXCam reportExceptionEvent:exception properties:nil];
     }
     result(nil);
