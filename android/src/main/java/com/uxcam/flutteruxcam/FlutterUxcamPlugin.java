@@ -22,6 +22,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 
+import com.uxcam.OnVerificationListener;
 import com.uxcam.UXCam;
 import com.uxcam.UXCamHostGateway;
 import com.uxcam.screenshot.screenshotTaker.CrossPlatformDelegate;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.graphics.Rect;
 
 import org.json.JSONArray;
@@ -193,8 +195,8 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             result.success(hostViewNativeViews());
         } else if (call.method.equals("startWithKey")) {
             String key = call.argument("key");
-            UXCam.startApplicationWithKeyForCordova(activity, key);
             addListener(result);
+            UXCam.startApplicationWithKeyForCordova(activity, key);
             UXCam.pluginType("flutter", TYPE_VERSION);
         } else if ("uxcamInternalEvent".equals(call.method)) {
             Map<String, Object> data = call.argument("data");
@@ -646,8 +648,8 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     }
 
     private void startWithConfig(Map<String, Object> configMap, Result callback) {
+        StartReply reply = null;
         try {
-            addListener(callback);
             String appKey = (String) configMap.get(USER_APP_KEY);
             Boolean enableIntegrationLogging = (Boolean) configMap.get(ENABLE_INTEGRATION_LOGGING);
             Boolean enableMultiSessionRecord = (Boolean) configMap.get(ENABLE_MUTLI_SESSION_RECORD);
@@ -678,10 +680,15 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             if (occlusionList != null) uxConfigBuilder.occlusions(occlusionList);
 
             UXConfig config = uxConfigBuilder.build();
+            reply = addListener(callback);
             UXCam.startWithConfigurationCrossPlatform(activity, config);
         } catch (Exception e) {
             e.printStackTrace();
-            callback.success(false);
+            if (reply != null) {
+                reply.answer(false);
+            } else {
+                callback.success(false);
+            }
         }
     }
 
@@ -762,18 +769,35 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         return blurBuilder.build();
     }
 
-    private void addListener(final Result callback) {
-        com.uxcam.UXCam.addVerificationListener(new com.uxcam.OnVerificationListener() {
-            @Override
-            public void onVerificationSuccess() {
-                callback.success(true);
-            }
+    private StartReply addListener(final Result callback) {
+        StartReply reply = new StartReply(callback);
+        UXCam.addVerificationListener(reply);
+        return reply;
+    }
 
-            @Override
-            public void onVerificationFailed(String errorMessage) {
-                callback.success(false);
-            }
-        });
+    private final class StartReply implements OnVerificationListener {
+        private final Result callback;
+        private final AtomicBoolean answered = new AtomicBoolean(false);
+
+        StartReply(Result callback) {
+            this.callback = callback;
+        }
+
+        @Override
+        public void onVerificationSuccess() {
+            answer(true);
+        }
+
+        @Override
+        public void onVerificationFailed(String errorMessage) {
+            answer(false);
+        }
+
+        void answer(boolean verified) {
+            if (!answered.compareAndSet(false, true)) return;
+            UXCam.removeVerificationListener(this);
+            mainHandler.post(() -> callback.success(verified));
+        }
     }
 
     private static boolean isMissingEventName(String eventName, String method) {
