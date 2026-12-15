@@ -276,16 +276,18 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
             result.success(null);
         } else if ("logEvent".equals(call.method)) {
             String eventName = call.argument("key");
-            if (eventName == null || eventName.length() == 0) {
-                throw new IllegalArgumentException("missing event Name");
+            if (isMissingEventName(eventName, call.method)) {
+                result.success(null);
+                return;
             }
             UXCam.logEvent(eventName);
             result.success(null);
         } else if ("logEventWithProperties".equals(call.method)) {
             String eventName = call.argument("eventName");
             final Map<String, Object> map = call.argument("properties");
-            if (eventName == null || eventName.length() == 0) {
-                throw new IllegalArgumentException("missing event Name");
+            if (isMissingEventName(eventName, call.method)) {
+                result.success(null);
+                return;
             }
             if (map == null || map.size() == 0) {
                 UXCam.logEvent(eventName);
@@ -365,8 +367,9 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         } else if ("reportBugEvent".equals(call.method)) {
             String eventName = call.argument("eventName");
             final Map<String, Object> map = call.argument("properties");
-            if (eventName == null || eventName.length() == 0) {
-                throw new IllegalArgumentException("missing event Name");
+            if (isMissingEventName(eventName, call.method)) {
+                result.success(null);
+                return;
             }
             if (map == null || map.size() == 0) {
                 UXCam.reportBugEvent(eventName);
@@ -771,6 +774,12 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
                 callback.success(false);
             }
         });
+    }
+
+    private static boolean isMissingEventName(String eventName, String method) {
+        if (eventName != null && !eventName.isEmpty()) return false;
+        Log.w(TAG, method + " ignored: missing event name");
+        return true;
     }
 
     private Exception parseToException(String dartExceptionMessage, List<Map<String, String>> errorElements) {
