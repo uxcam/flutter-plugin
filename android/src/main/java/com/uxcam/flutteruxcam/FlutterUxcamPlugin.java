@@ -1,6 +1,7 @@
 package com.uxcam.flutteruxcam;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.os.Build;
 import android.util.Log;
 import android.os.Handler;
@@ -70,6 +71,7 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
     public static final String CONFIG = "config";
     public static final String BLUR_RADIUS = "radius";
     public static final String HIDE_GESTURES = "hideGestures";
+    public static final String COLOR = "color";
     public static final String GAUSSIAN_BLUR = "gaussianBlur";
     public static final String STACK_BLUR = "stackBlur";
     public static final String BOX_BLUR = "boxBlur";
@@ -707,8 +709,10 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         Boolean excludeMentionedScreens = (Boolean) overlayMap.get(EXCLUDE_MENTIONED_SCREENS);
         Map<String, Object> configMap = (Map<String, Object>) overlayMap.get(CONFIG);
         Boolean hideGestures = null;
+        Integer color = null;
         if (configMap != null) {
             hideGestures = (Boolean) configMap.get(HIDE_GESTURES);
+            color = parseRgbColor(configMap.get(COLOR));
         }
 
         // set data
@@ -717,7 +721,20 @@ public class FlutterUxcamPlugin implements MethodCallHandler, FlutterPlugin, Act
         if (excludeMentionedScreens != null)
             overlayBuilder.excludeMentionedScreens(excludeMentionedScreens);
         if (hideGestures != null) overlayBuilder.withoutGesture(hideGestures);
+        if (color != null) overlayBuilder.color(color);
         return overlayBuilder.build();
+    }
+
+    private static Integer parseRgbColor(Object value) {
+        if (!(value instanceof List)) return null;
+        List<?> channels = (List<?>) value;
+        if (channels.size() < 3) return null;
+        for (int i = 0; i < 3; i++) {
+            if (!(channels.get(i) instanceof Number)) return null;
+        }
+        return Color.rgb(((Number) channels.get(0)).intValue(),
+                ((Number) channels.get(1)).intValue(),
+                ((Number) channels.get(2)).intValue());
     }
 
     private UXCamBlur getBlur(Map<String, Object> blurMap) {
