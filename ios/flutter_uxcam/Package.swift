@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "flutter_uxcam",
     platforms: [
-        .iOS("13.0")
+        .iOS(.v15)
     ],
     products: [
         .library(name: "flutter-uxcam", targets: ["flutter_uxcam"])
@@ -15,7 +15,7 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         .package(
             url: "https://github.com/uxcam/uxcam-ios",
-            .upToNextMinor(from: "3.12.0")
+            .upToNextMinor(from: "3.13.1")
         )
     ],
     targets: [

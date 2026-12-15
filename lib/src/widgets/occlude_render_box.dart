@@ -67,11 +67,10 @@ class OccludeRenderBox extends RenderProxyBox
 
   final OcclusionRegistry registry;
 
-  int? _stableId;
   static int _idCounter = 0;
-  static int _generateStableId() {
-    return Object.hash(++_idCounter, DateTime.now().microsecondsSinceEpoch);
-  }
+
+  @override
+  final int stableId = ++_idCounter;
 
   BuildContext? _context;
   Rect? _lastReportedBounds;
@@ -128,33 +127,9 @@ class OccludeRenderBox extends RenderProxyBox
     _context = context;
   }
 
-  int _deriveStableId() {
-    if (_context != null) {
-      final element = _context as Element;
-      final key = element.widget.key;
-      if (key != null) {
-        return Object.hash('key', key);
-      }
-    }
-
-    final parentData = this.parentData;
-    if (parentData is SliverMultiBoxAdaptorParentData &&
-        parentData.index != null) {
-      final viewId = _getViewId();
-      return Object.hash('sliver-index', parentData.index, viewId);
-    }
-
-    return _generateStableId();
-  }
-
-  void _ensureStableId() {
-    _stableId ??= _deriveStableId();
-  }
-
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _ensureStableId();
     if (_enabled && !_isRegistered) {
       _isRegistered = true;
       registry.register(this);
@@ -306,12 +281,6 @@ class OccludeRenderBox extends RenderProxyBox
   int get viewId => _getViewId();
 
   @override
-  int get stableId {
-    _ensureStableId();
-    return _stableId!;
-  }
-
-  @override
   bool get hasValidBounds => attached && hasSize;
 
   @override
@@ -348,6 +317,10 @@ class OccludeRenderBox extends RenderProxyBox
   @override
   void recalculateBounds() {
     if (!attached || !hasSize) return;
+    final context = _context;
+    if (context != null && context.mounted && layer?.attached != true) {
+      ShownFromSnapshot.check(context);
+    }
     updateBoundsFromTransform();
   }
 

@@ -9,17 +9,8 @@ import 'package:flutter/widgets.dart';
 
 import '../internal/motion_reporter.dart';
 import 'occlusion_models.dart';
-
-double _scenePixelRatioForTarget({
-  required Size logicalSize,
-  required double devicePixelRatio,
-  double? targetWidth,
-}) {
-  if (targetWidth == null || targetWidth <= 0) return devicePixelRatio;
-  return (targetWidth / logicalSize.width)
-      .clamp(0.05, devicePixelRatio)
-      .toDouble();
-}
+import 'host_gateway.dart';
+import 'scene_copy.dart';
 
 class OcclusionRegistry with WidgetsBindingObserver {
   OcclusionRegistry._() {
@@ -32,18 +23,22 @@ class OcclusionRegistry with WidgetsBindingObserver {
 
   static const _detachedTtlMs = 1500;
 
+  late final HostGateway hostGateway = HostGateway(
+    manualRegions: _manualRegions,
+    composesNativeViews: _frameHoldsPlatformView,
+  );
+
   final Map<int, _OcclusionEntry> _entries = {};
 
   static const MethodChannel _requestChannel =
       MethodChannel('uxcam_occlusion_request');
 
-  static const MethodChannel _requestChannelIOS =
-      MethodChannel('flutter_uxcam');
+  static const MethodChannel _pluginChannel = MethodChannel('flutter_uxcam');
 
   void _setupMethodChannelHandler() {
     _requestChannel.setMethodCallHandler(_handleMethodCall);
     if (!kIsWeb) {
-      _requestChannelIOS.setMethodCallHandler(_handleMethodCall);
+      _pluginChannel.setMethodCallHandler(_handleMethodCall);
     }
   }
 
@@ -53,8 +48,13 @@ class OcclusionRegistry with WidgetsBindingObserver {
     SchedulerBinding.instance.addPersistentFrameCallback(_onFrame);
   }
 
+  Duration? _measuredFrame;
+
   void _onFrame(Duration timestamp) {
-    if (_entries.isEmpty) return;
+    _measuredFrame = null;
+    if (hostGateway.paused) return;
+    hostGateway.onFrame();
+    if (hostGateway.attached || _entries.isEmpty) return;
 
     final snapshot = _entries.values.toList();
 
@@ -71,6 +71,7 @@ class OcclusionRegistry with WidgetsBindingObserver {
     switch (call.method) {
       case 'requestOcclusionRects':
         _markNativeRecordingRequested();
+        if (hostGateway.attached) return const <Map<String, dynamic>>[];
         final args = call.arguments;
         final sinceMs = args is Map ? (args['sinceMs'] as num?)?.toInt() : null;
         return _handleCachedRectsRequest(sinceMs: sinceMs);
@@ -80,6 +81,14 @@ class OcclusionRegistry with WidgetsBindingObserver {
       case 'requestSceneFrame':
         _markNativeRecordingRequested();
         return _handleSceneFrameRequest(call.arguments);
+      case 'host.viewDetached':
+        hostGateway.onViewDetached();
+        return null;
+      case 'host.ended':
+        return hostGateway.onHostEnded(call.arguments);
+      case 'host.requirements':
+        hostGateway.onRequirements(call.arguments);
+        return null;
       default:
         throw PlatformException(
           code: 'UNSUPPORTED',
@@ -100,7 +109,9 @@ class OcclusionRegistry with WidgetsBindingObserver {
       _latestSceneRequestId = requestId;
       await Future<void>.delayed(Duration.zero);
     }
-    bool isStale() => requestId != null && _latestSceneRequestId != requestId;
+    bool isStale() =>
+        hostGateway.paused ||
+        (requestId != null && _latestSceneRequestId != requestId);
     const stale = <String, dynamic>{'stale': true};
     if (isStale()) return stale;
 
@@ -118,7 +129,9 @@ class OcclusionRegistry with WidgetsBindingObserver {
     final portraitWidth = (args['portraitTargetWidth'] as num?)?.toDouble();
     final landscapeWidth = (args['landscapeTargetWidth'] as num?)?.toDouble();
     final targetWidth = portraitWidth != null && landscapeWidth != null
-        ? (logicalSize.width > logicalSize.height ? landscapeWidth : portraitWidth)
+        ? (logicalSize.width > logicalSize.height
+            ? landscapeWidth
+            : portraitWidth)
         : (args['targetWidth'] as num?)?.toDouble();
     final response = <String, dynamic>{
       // Android pairs these rects with the pixels below from the same layer
@@ -144,11 +157,11 @@ class OcclusionRegistry with WidgetsBindingObserver {
       // ignore: invalid_use_of_protected_member
       final rootLayer = renderView.layer;
       if (rootLayer is! OffsetLayer || !rootLayer.attached) return response;
-      if (_containsPlatformViewLayer(rootLayer)) return response;
+      if (holdsPlatformView(rootLayer)) return response;
 
       final dpr = renderView.flutterView.devicePixelRatio;
       if (!(dpr > 0)) return response;
-      final scale = _scenePixelRatioForTarget(
+      final scale = scenePixelRatioForTarget(
         logicalSize: logicalSize,
         devicePixelRatio: dpr,
         targetWidth: targetWidth,
@@ -184,14 +197,11 @@ class OcclusionRegistry with WidgetsBindingObserver {
     return response;
   }
 
-  bool _containsPlatformViewLayer(Layer layer) {
-    if (layer is PlatformViewLayer) return true;
-    if (layer is ContainerLayer) {
-      for (Layer? child = layer.firstChild;
-          child != null;
-          child = child.nextSibling) {
-        if (_containsPlatformViewLayer(child)) return true;
-      }
+  bool _frameHoldsPlatformView() {
+    for (final view in RendererBinding.instance.renderViews) {
+      // ignore: invalid_use_of_protected_member
+      final layer = view.layer;
+      if (layer != null && holdsPlatformView(layer)) return true;
     }
     return false;
   }
@@ -205,13 +215,34 @@ class OcclusionRegistry with WidgetsBindingObserver {
   List<Map<String, dynamic>> _handleCachedRectsRequest({
     bool currentFrameOnly = false,
     int? sinceMs,
+  }) =>
+      [
+        for (final (entry, bounds) in _protectedEntries(
+          currentFrameOnly: currentFrameOnly,
+          sinceMs: sinceMs,
+        ))
+          _rectDataFromEntry(entry, bounds),
+      ];
+
+  List<Rect> _manualRegions() {
+    final entries = _protectedEntries(currentFrameOnly: true, forHost: true);
+    _measuredFrame = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    return [for (final (_, bounds) in entries) bounds];
+  }
+
+  List<(_OcclusionEntry, Rect)> _protectedEntries({
+    bool currentFrameOnly = false,
+    bool forHost = false,
+    int? sinceMs,
   }) {
     final requestTimestamp = DateTime.now().millisecondsSinceEpoch;
 
     _expireStaleEntries(requestTimestamp);
 
-    final rects = <Map<String, dynamic>>[];
+    final rects = <(_OcclusionEntry, Rect)>[];
     final snapshot = _entries.values.toList();
+    final measureHost = forHost &&
+        _measuredFrame != SchedulerBinding.instance.currentSystemFrameTimeStamp;
 
     for (final entry in snapshot) {
       if (entry.attached) {
@@ -220,13 +251,16 @@ class OcclusionRegistry with WidgetsBindingObserver {
           final canUseCache = entry.lastBounds != null &&
               (requestTimestamp - entry.lastUpdatedMs) <= _detachedTtlMs;
           if (canUseCache) {
-            final rectData = _rectDataFromEntry(entry, entry.lastBounds!);
-            rects.add(rectData);
+            rects.add((entry, entry.lastBounds!));
           }
           continue;
         }
 
-        box.updateBoundsFromTransform();
+        if (!forHost) {
+          box.updateBoundsFromTransform();
+        } else if (measureHost) {
+          box.recalculateBounds();
+        }
 
         final bounds = currentFrameOnly
             ? box.currentBounds ?? box.getUnionOfHistoricalBounds()
@@ -236,15 +270,13 @@ class OcclusionRegistry with WidgetsBindingObserver {
         }
 
         _refreshEntryFromBox(entry, box, overrideBounds: bounds);
-        final rectData = _rectDataFromEntry(entry, bounds);
-        rects.add(rectData);
+        rects.add((entry, bounds));
       } else {
         final bounds = entry.lastBounds;
         if (bounds == null || bounds.width <= 0 || bounds.height <= 0) {
           continue;
         }
-        final rectData = _rectDataFromEntry(entry, bounds);
-        rects.add(rectData);
+        rects.add((entry, bounds));
       }
     }
 

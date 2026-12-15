@@ -25,12 +25,13 @@ import 'package:meta/meta.dart';
 /// Default is true. Set to false to disable automatic gesture tracking.
 ///
 /// [enableSecureWindowCapture] is boolean. **Experimental.**
-/// Default is false: screen-capture-protected content is left out of
-/// recordings (recorded as black). On Android that is windows flagged with
-/// `FLAG_SECURE`; on iOS it is content hosted in a secure text field's layer,
-/// as screenshot-protection packages do. Set to true to record it; occlusions
-/// you configure still apply. Maps to `UXConfig.Builder.allowSecureWindowCapture`
-/// on Android and `UXCamConfiguration.allowSecureWindowCapture` on iOS.
+/// Default is false: screen-capture-protected content is recorded as black.
+/// Set to true to record it; occlusions you configure still apply.
+/// On Android it covers windows flagged with `FLAG_SECURE` and maps to
+/// `UXConfig.Builder.allowSecureWindowCapture`. On iOS it covers windows that
+/// screenshot-protection packages host in a secure text field's layer and maps
+/// to `UXCamConfiguration.allowSecureWindowCapture`; content placed inside a
+/// secure text field, rather than a whole protected window, can still be blank.
 /// It may change or be removed in a future release.
 ///
 /// [occlusions] is FlutterOcclusion Object for occlusion or blurring
@@ -45,8 +46,8 @@ class FlutterUxConfig {
   bool? enableAdvancedGestureRecognition;
   bool? enableSmartEvents;
 
-  /// Experimental, Android only: records windows flagged with `FLAG_SECURE`.
-  /// Ignored on iOS. See the class documentation.
+  /// Experimental: records screen-capture-protected content.
+  /// See the class documentation.
   @experimental
   bool? enableSecureWindowCapture;
 
