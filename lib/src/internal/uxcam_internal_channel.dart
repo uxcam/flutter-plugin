@@ -1,4 +1,80 @@
+import 'dart:async';
+
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+class AppScreenName {
+  AppScreenName._();
+
+  static String? _shown;
+  static _PendingName? _pending;
+
+  static bool get hasOpening => _pending != null;
+
+  static void Function() set(String name) {
+    final binding = WidgetsBinding.instance;
+    if (!binding.isRootWidgetAttached || _isBuildingFrame) {
+      _shown = name;
+      _pending = null;
+      return () {};
+    }
+    _settlePending();
+    final pending = _PendingName(name);
+    _pending = pending;
+    _afterCaller(pending.turnEnded);
+    binding.addPostFrameCallback((_) => pending.frameEnded = true);
+    return pending.callerResumed;
+  }
+
+  static String? takeShown() {
+    _settlePending();
+    final name = _shown;
+    _shown = null;
+    return name;
+  }
+
+  static void dropOpening() {
+    _pending = null;
+  }
+
+  static void _settlePending() {
+    final pending = _pending;
+    if (pending == null || pending.isForOpening) return;
+    _shown = pending.name;
+    _pending = null;
+  }
+
+  static bool get _isBuildingFrame =>
+      SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks;
+}
+
+class _PendingName {
+  _PendingName(this.name);
+
+  final String name;
+  bool callerMayOpen = true;
+  bool frameIsComing = false;
+  bool frameEnded = false;
+
+  bool get isForOpening => callerMayOpen || (frameIsComing && !frameEnded);
+
+  void turnEnded() {
+    final scheduler = SchedulerBinding.instance;
+    callerMayOpen = false;
+    frameIsComing = scheduler.hasScheduledFrame ||
+        scheduler.schedulerPhase != SchedulerPhase.idle;
+  }
+
+  void callerResumed() {
+    callerMayOpen = true;
+    _afterCaller(() => callerMayOpen = false);
+  }
+}
+
+void _afterCaller(void Function() action) =>
+    scheduleMicrotask(() => scheduleMicrotask(action));
 
 class UXCamInternal {
   UXCamInternal._();
@@ -6,6 +82,9 @@ class UXCamInternal {
   static const MethodChannel _channel = MethodChannel('flutter_uxcam');
 
   static void Function(String name, Map<String, dynamic>? data)? debugSink;
+
+  static Future<void> tagScreenName(String screenName) =>
+      _channel.invokeMethod('tagScreenName', {"key": screenName});
 
   static void send(String name, [Map<String, dynamic>? data]) {
     final sink = debugSink;
