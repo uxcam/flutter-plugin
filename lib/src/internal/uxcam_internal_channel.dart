@@ -7,15 +7,39 @@ import 'package:flutter/widgets.dart';
 class AppScreenName {
   AppScreenName._();
 
+  static final Expando<String> _byRoute = Expando<String>();
+  static final List<ModalRoute<dynamic>> _firstBuilds = [];
   static String? _shown;
   static _PendingName? _pending;
 
-  static bool get hasOpening => _pending != null;
+  static bool get hasOpening {
+    _settlePending();
+    return _pending != null;
+  }
+
+  static String? of(Route<dynamic> route) => _byRoute[route];
+
+  static void assign(Route<dynamic> route, String? name) {
+    _byRoute[route] = name;
+  }
+
+  static void routeOpened(Route<dynamic> route) {
+    if (route is! ModalRoute) return;
+    if (_firstBuilds.isEmpty) {
+      SchedulerBinding.instance
+          .addPostFrameCallback((_) => _firstBuilds.clear());
+    }
+    _firstBuilds.add(route);
+  }
 
   static void Function() set(String name) {
     final binding = WidgetsBinding.instance;
     if (!binding.isRootWidgetAttached || _isBuildingFrame) {
-      _shown = name;
+      final building = _firstBuilds.reversed
+          .where((route) => route.subtreeContext != null)
+          .firstOrNull;
+      if (building != null) _byRoute[building] = name;
+      _shown = building == null ? name : null;
       _pending = null;
       return () {};
     }
@@ -32,6 +56,10 @@ class AppScreenName {
     final name = _shown;
     _shown = null;
     return name;
+  }
+
+  static void dropShown() {
+    _shown = null;
   }
 
   static void dropOpening() {
