@@ -107,7 +107,23 @@ class FlutterUxcamNavigatorObserver extends NavigatorObserver {
     return parent != null;
   }
 
+  void _settleUnownedName(Route<dynamic> shown, Route<dynamic> opened) {
+    final name = AppScreenName.takeUnowned();
+    if (name == null) return;
+    if (opened.settings.name == null) {
+      AppScreenName.assign(opened, name);
+    } else {
+      AppScreenName.dropShown();
+      AppScreenName.assign(shown, null);
+    }
+  }
+
   void _settleAppName(Route<dynamic>? shown, {Route<dynamic>? opened}) {
+    final opensPage =
+        opened != null && opened.isCurrent && opened is! PopupRoute;
+    if (shown != null && opensPage) {
+      _settleUnownedName(shown, opened);
+    }
     if (shown != null) {
       final name = AppScreenName.takeShown();
       if (name != null || _nestedNavigatorTaggedLast) {

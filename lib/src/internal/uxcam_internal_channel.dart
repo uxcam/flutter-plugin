@@ -11,11 +11,9 @@ class AppScreenName {
   static final List<ModalRoute<dynamic>> _firstBuilds = [];
   static String? _shown;
   static _PendingName? _pending;
+  static bool _watchesTouches = false;
 
-  static bool get hasOpening {
-    _settlePending();
-    return _pending != null;
-  }
+  static bool get hasOpening => _pending?.isForOpening ?? false;
 
   static String? of(Route<dynamic> route) => _byRoute[route];
 
@@ -46,9 +44,19 @@ class AppScreenName {
     _settlePending();
     final pending = _PendingName(name);
     _pending = pending;
+    _watchTouches();
     _afterCaller(pending.turnEnded);
     binding.addPostFrameCallback((_) => pending.frameEnded = true);
     return pending.callerResumed;
+  }
+
+  static String? takeUnowned() {
+    final pending = _pending;
+    if (pending == null || pending.isForOpening || pending.touched) {
+      return null;
+    }
+    _pending = null;
+    return pending.name;
   }
 
   static String? takeShown() {
@@ -64,6 +72,14 @@ class AppScreenName {
 
   static void dropOpening() {
     _pending = null;
+  }
+
+  static void _watchTouches() {
+    if (_watchesTouches) return;
+    _watchesTouches = true;
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute((event) {
+      if (event is PointerDownEvent) _pending?.touched = true;
+    });
   }
 
   static void _settlePending() {
@@ -85,6 +101,7 @@ class _PendingName {
   bool callerMayOpen = true;
   bool frameIsComing = false;
   bool frameEnded = false;
+  bool touched = false;
 
   bool get isForOpening => callerMayOpen || (frameIsComing && !frameEnded);
 
