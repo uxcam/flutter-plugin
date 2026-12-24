@@ -11,6 +11,7 @@ import 'package:flutter_uxcam/src/models/track_data.dart';
 import 'package:flutter_uxcam/src/models/uxcam_config.dart';
 import 'package:flutter_uxcam/src/internal/motion_reporter.dart';
 import 'package:flutter_uxcam/src/internal/render_activity_reporter.dart';
+import 'package:flutter_uxcam/src/internal/uxcam_internal_channel.dart';
 import 'package:flutter_uxcam/src/widgets/occlusion_registry.dart';
 import 'package:flutter_uxcam/uxcam.dart';
 import 'package:stack_trace/stack_trace.dart';
@@ -157,7 +158,12 @@ class FlutterUxcam {
   ///
   /// * See: [Flutter Tagging Approach](https://developer.uxcam.com/docs/flutter-tagging-approach)
   static Future<void> tagScreenName(String screenName) async {
-    await _channel.invokeMethod('tagScreenName', {"key": screenName});
+    final callerResumed = AppScreenName.set(screenName);
+    try {
+      await UXCamInternal.tagScreenName(screenName);
+    } finally {
+      callerResumed();
+    }
   }
 
   /// This method is used for setting the UserIdentity that can be
