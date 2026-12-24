@@ -148,7 +148,7 @@ static bool UXFlutterPushPrivacy(int64_t revision, int64_t frameId, const uint8_
     
     [registrar addMethodCallDelegate:instance channel:channel];
     [registrar publish:instance];
-    [UXCam pluginType:@"flutter" version:@"3.0.0"];
+    [UXCam pluginType:@"flutter" version:@"3.0.1"];
 
 }
 
