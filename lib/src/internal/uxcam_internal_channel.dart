@@ -7,24 +7,56 @@ import 'package:flutter/widgets.dart';
 class AppScreenName {
   AppScreenName._();
 
+  static final Expando<String> _byRoute = Expando<String>();
+  static final List<ModalRoute<dynamic>> _firstBuilds = [];
   static String? _shown;
   static _PendingName? _pending;
+  static bool _watchesTouches = false;
 
-  static bool get hasOpening => _pending != null;
+  static bool get hasOpening => _pending?.isForOpening ?? false;
+
+  static String? of(Route<dynamic> route) => _byRoute[route];
+
+  static void assign(Route<dynamic> route, String? name) {
+    _byRoute[route] = name;
+  }
+
+  static void routeOpened(Route<dynamic> route) {
+    if (route is! ModalRoute) return;
+    if (_firstBuilds.isEmpty) {
+      SchedulerBinding.instance
+          .addPostFrameCallback((_) => _firstBuilds.clear());
+    }
+    _firstBuilds.add(route);
+  }
 
   static void Function() set(String name) {
     final binding = WidgetsBinding.instance;
     if (!binding.isRootWidgetAttached || _isBuildingFrame) {
-      _shown = name;
+      final building = _firstBuilds.reversed
+          .where((route) => route.subtreeContext != null)
+          .firstOrNull;
+      if (building != null) _byRoute[building] = name;
+      _shown = building == null ? name : null;
       _pending = null;
       return () {};
     }
     _settlePending();
     final pending = _PendingName(name);
     _pending = pending;
+    _watchTouches();
     _afterCaller(pending.turnEnded);
     binding.addPostFrameCallback((_) => pending.frameEnded = true);
     return pending.callerResumed;
+  }
+
+  static String? takeUnowned() {
+    final pending = _pending;
+    if (pending == null || pending.isForOpening || pending.touched) {
+      return null;
+    }
+    _pending = null;
+    return pending.name;
   }
 
   static String? takeShown() {
@@ -34,8 +66,20 @@ class AppScreenName {
     return name;
   }
 
+  static void dropShown() {
+    _shown = null;
+  }
+
   static void dropOpening() {
     _pending = null;
+  }
+
+  static void _watchTouches() {
+    if (_watchesTouches) return;
+    _watchesTouches = true;
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute((event) {
+      if (event is PointerDownEvent) _pending?.touched = true;
+    });
   }
 
   static void _settlePending() {
@@ -57,6 +101,7 @@ class _PendingName {
   bool callerMayOpen = true;
   bool frameIsComing = false;
   bool frameEnded = false;
+  bool touched = false;
 
   bool get isForOpening => callerMayOpen || (frameIsComing && !frameEnded);
 

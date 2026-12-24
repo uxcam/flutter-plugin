@@ -50,6 +50,14 @@ bool _checkViewportVisibility(RenderObject ancestor, RenderObject child) {
   return geometry.paintExtent > 0;
 }
 
+bool _isOnstageChild(RenderObject ancestor, RenderObject child) {
+  var onstage = false;
+  ancestor.visitChildrenForSemantics((visited) {
+    if (identical(visited, child)) onstage = true;
+  });
+  return onstage;
+}
+
 class TimestampedBounds {
   final int timestampMs;
   final Rect bounds;
@@ -175,6 +183,24 @@ class OccludeRenderBox extends RenderProxyBox
       ancestor = ancestor.parent;
     }
     return _isHiddenByLayerOpacity();
+  }
+
+  bool _isUnderOpaqueRoute() {
+    if (layer?.attached ?? false) return false;
+
+    RenderObject child = this;
+    RenderObject? ancestor = parent;
+
+    while (ancestor != null) {
+      if (child.parentData is StackParentData &&
+          ancestor is! RenderStack &&
+          !_isOnstageChild(ancestor, child)) {
+        return true;
+      }
+      child = ancestor;
+      ancestor = ancestor.parent;
+    }
+    return false;
   }
 
   bool _isHiddenByLayerOpacity() {
@@ -317,6 +343,12 @@ class OccludeRenderBox extends RenderProxyBox
   @override
   void recalculateBounds() {
     if (!attached || !hasSize) return;
+    if (_isUnderOpaqueRoute()) {
+      _timestampedBounds.clear();
+      _lastReportedBounds = null;
+      _layerDetachedSinceMs = null;
+      return;
+    }
     final context = _context;
     if (context != null && context.mounted && layer?.attached != true) {
       ShownFromSnapshot.check(context);
@@ -330,6 +362,13 @@ class OccludeRenderBox extends RenderProxyBox
     if (_context == null || !(_context as Element).mounted) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_isUnderOpaqueRoute()) {
+      _pruneSlidingWindow(nowMs);
+      _lastReportedBounds = null;
+      _layerDetachedSinceMs = null;
+      return;
+    }
+
     if (_isLayerDetached(nowMs)) {
       final detachedForMs = nowMs - (_layerDetachedSinceMs ?? nowMs);
       if (detachedForMs > _layerDetachGraceMs) {

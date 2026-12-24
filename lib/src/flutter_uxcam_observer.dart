@@ -6,7 +6,6 @@ import 'package:flutter_uxcam/src/internal/uxcam_internal_channel.dart';
 /// [RouteObserver] only works for Navigator 1.0 and will log nothing
 /// or perform no calls in case of Navigator 2.0.
 class FlutterUxcamNavigatorObserver extends NavigatorObserver {
-  static final Expando<String> _appNames = Expando<String>();
   static WeakReference<NavigatorState>? _lastTagged;
 
   Route? get topRoute => _routes.lastOrNull;
@@ -85,22 +84,51 @@ class FlutterUxcamNavigatorObserver extends NavigatorObserver {
   void _insertAbove(Route<dynamic>? below, Route<dynamic> route) {
     final index = below == null ? 0 : _routes.indexOf(below) + 1;
     _routes.insert(route.isCurrent ? _routes.length : index, route);
+    AppScreenName.routeOpened(route);
   }
 
   bool _isUnlisted(String? name) => name != null && name.startsWith(":");
 
   String? _nameOf(Route<dynamic> route) {
     final isPopup = route is DialogRoute || route is ModalBottomSheetRoute;
-    return _appNames[route] ??
+    return AppScreenName.of(route) ??
         route.settings.name ??
         (isPopup ? ":popup" : null);
   }
 
+  bool get _nestedNavigatorTaggedLast {
+    final last = _lastTagged?.target;
+    var parent = last != null && last.mounted
+        ? last.context.findAncestorStateOfType<NavigatorState>()
+        : null;
+    while (parent != null && parent != navigator) {
+      parent = parent.context.findAncestorStateOfType<NavigatorState>();
+    }
+    return parent != null;
+  }
+
+  void _settleUnownedName(Route<dynamic> shown, Route<dynamic> opened) {
+    final name = AppScreenName.takeUnowned();
+    if (name == null) return;
+    if (opened.settings.name == null) {
+      AppScreenName.assign(opened, name);
+    } else {
+      AppScreenName.dropShown();
+      AppScreenName.assign(shown, null);
+    }
+  }
+
   void _settleAppName(Route<dynamic>? shown, {Route<dynamic>? opened}) {
-    final name = AppScreenName.takeShown();
-    final taggedElsewhere = _lastTagged?.target != navigator;
-    if (shown != null && (name != null || taggedElsewhere)) {
-      _appNames[shown] = name;
+    final opensPage =
+        opened != null && opened.isCurrent && opened is! PopupRoute;
+    if (shown != null && opensPage) {
+      _settleUnownedName(shown, opened);
+    }
+    if (shown != null) {
+      final name = AppScreenName.takeShown();
+      if (name != null || _nestedNavigatorTaggedLast) {
+        AppScreenName.assign(shown, name);
+      }
     }
     final isNamedTop = opened != null &&
         opened.isCurrent &&
@@ -123,6 +151,7 @@ class FlutterUxcamNavigatorObserver extends NavigatorObserver {
     if (taggingScreen.isNotEmpty) {
       final navigator = this.navigator;
       _lastTagged = navigator == null ? null : WeakReference(navigator);
+      AppScreenName.dropShown();
       UXCamInternal.tagScreenName(taggingScreen);
     }
   }
